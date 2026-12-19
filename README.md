@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Expo-SDK%2054-000020?logo=expo&logoColor=white" alt="Expo SDK 54" />
   <img src="https://img.shields.io/badge/React%20Native-0.81-61DAFB?logo=react&logoColor=white" alt="React Native 0.81" />
   <img src="https://img.shields.io/badge/Platforms-iOS%20%7C%20Android%20%7C%20Web-35D6F4" alt="Platforms" />
-  <img src="https://img.shields.io/badge/Tests-23%20passing-B6F05C" alt="23 tests passing" />
+  <img src="https://img.shields.io/badge/Tests-24%20passing-B6F05C" alt="24 tests passing" />
 </p>
 
 Hydro Quest is a local-first hydration tracker wrapped in a tiny pixel RPG. Log water, earn XP and coins, level up your hero, complete daily quests, unlock pixel buddies, and let the weather adjust your goal for the day.
@@ -33,9 +33,9 @@ Hydro Quest is a local-first hydration tracker wrapped in a tiny pixel RPG. Log 
 - **Progression** — XP per 10 ml, levels with rank titles, daily streaks, goal rewards, and 9 achievements.
 - **Daily quests** — first sip, steady sipper, halfway hero, and full tank, with claimable XP and coin rewards.
 - **Buddy shop** — unlock and equip four pixel companions.
-- **Weather-aware goals** — scan local weather via Open-Meteo to add a heat/humidity hydration bonus.
-- **Activity boost** — optional pedometer sync on iOS/Android adds a step-based goal bonus.
-- **Daily reminders** — scheduled inside your awake window on native; browser notifications while the tab is open on web.
+- **Weather-aware goals** — scan local weather via Open-Meteo; heat and humidity automatically adjust today's water goal.
+- **Real step tracking** — optional native pedometer sync on iOS/Android counts real phone steps; every 1,000 steps auto-adds +100 ml to today's goal (max +500 ml).
+- **Heads-up reminders** — native local notifications pop up on the phone's lock screen and notification shade inside your awake window, with a test-notification button in Setup; web uses browser notifications while the tab is open.
 - **Local-first persistence** — SQLite on iOS/Android, `localStorage` on web. No account, no backend.
 - **Responsive web layout** — a centered phone shell on desktop and full-screen mobile layout.
 
@@ -85,7 +85,7 @@ The game engine is pure JavaScript and fully testable outside React Native.
 npm test
 ```
 
-This runs 23 tests covering scoring, levels, streaks, quests, achievements, bonuses, state normalization, and formatting.
+This runs 24 tests covering scoring, levels, streaks, quests, achievements, automatic weather/activity goal bonuses, state normalization, and formatting.
 
 ## Project Structure
 
@@ -121,13 +121,17 @@ cd android
 
 The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
+## Building for iOS
+
+See [docs/BUILDING_IOS.md](docs/BUILDING_IOS.md). iOS `.ipa` builds require macOS/Xcode or an EAS cloud build.
+
 ## Permissions & Privacy
 
 Hydro Quest stores all progress on your device. There is no account system, analytics, or backend.
 
 - **Location** is requested only when you tap **Scan local weather**. Coordinates are used for the forecast request and are not stored; only the resulting weather values are saved.
-- **Motion / activity** is optional and native-only. It is used solely to count steps for an activity goal bonus.
-- **Notifications** are optional. Native reminders are scheduled locally; web reminders use the browser Notification API while the tab is open.
+- **Motion / activity** is optional and native-only. It is used solely to count real steps from the phone pedometer and automatically adjust today's water goal.
+- **Notifications** are optional. Native reminders are scheduled locally as heads-up / lock-screen notifications; web reminders use the browser Notification API while the tab is open.
 
 You can erase everything at any time from **Setup → Reset all progress**.
 

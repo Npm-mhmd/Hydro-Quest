@@ -1,12 +1,7 @@
 import React from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONTS } from '../design/theme';
-import {
-  formatMlShort,
-  formatNumber,
-  formatTimeOfLog,
-  recommendActivityBonus,
-} from '../domain/game';
+import { formatMlShort, formatNumber, formatTimeOfLog } from '../domain/game';
 import { PixelIcon, WeatherIcon } from '../components/PixelSprite';
 import { PixelButton, PixelCard, PixelProgressBar, SectionTitle } from '../components/PixelUI';
 
@@ -92,7 +87,6 @@ export function StatsScreen({
   activityStatus,
   activityBonus,
   activityBusy = false,
-  onApplyActivity,
   onToggleActivitySync,
   onUndo,
   onScanWeather,
@@ -101,15 +95,13 @@ export function StatsScreen({
   const { week, weekAverage, goalsHit, totalLogged, streak, stepsToday } = overallStats;
   const bonuses = todayStats.bonuses;
   const currentSteps = Math.max(0, steps || stepsToday || 0);
-  const activityRecommended = recommendActivityBonus(currentSteps);
   const activityApplied = activityBonus || bonuses.activity || 0;
   const nextMilestone = (Math.floor(currentSteps / 1000) + 1) * 1000;
-  const canApplyActivity = activityApplied === 0 && activityRecommended > 0;
   const isWeb = Platform.OS === 'web';
   const activityUnavailable = activityStatus === 'unavailable' || activityStatus === 'denied';
   const activityActive = activitySyncEnabled && activityStatus === 'active';
 
-  let activityNote = 'Sync your step counter and turn movement into extra water goal.';
+  let activityNote = 'Sync your step counter and turn movement into an automatic extra water goal.';
   if (isWeb) {
     activityNote = 'Step sync uses your phone’s pedometer and is available in the iOS and Android app.';
   } else if (activityStatus === 'denied') {
@@ -117,7 +109,7 @@ export function StatsScreen({
   } else if (activityStatus === 'unavailable') {
     activityNote = 'This device does not provide step counting.';
   } else if (activityActive) {
-    activityNote = 'Step sync is live. 1,000 steps = +100 ML goal boost (max +500).';
+    activityNote = 'Step sync is live. Each 1,000 steps automatically adds +100 ML to today’s goal (max +500).';
   } else if (activitySyncEnabled) {
     activityNote = 'Connecting to your step counter…';
   }
@@ -220,12 +212,8 @@ export function StatsScreen({
             {activityApplied > 0 ? (
               <View style={styles.bonusAppliedRow}>
                 <PixelIcon name="check" size={2} color="lime" style={{ marginRight: 6 }} />
-                <Text style={styles.bonusAppliedText}>+{activityApplied} ML BOOST ACTIVE</Text>
+                <Text style={styles.bonusAppliedText}>+{activityApplied} ML AUTO-ADDED TO GOAL</Text>
               </View>
-            ) : activityRecommended > 0 ? (
-              <Text style={styles.activityReward}>
-                +{activityRecommended} ML boost unlocked!
-              </Text>
             ) : (
               <Text style={styles.activityRewardMuted}>
                 {formatNumber(nextMilestone - currentSteps)} steps to next +100 ML
@@ -244,18 +232,7 @@ export function StatsScreen({
         />
 
         <View style={styles.activityActions}>
-          {canApplyActivity ? (
-            <PixelButton
-              label={`ADD +${activityRecommended} ML`}
-              tone="lime"
-              size="sm"
-              fullWidth
-              disabled={activityBusy}
-              onPress={onApplyActivity}
-              style={styles.flex}
-              testID="apply-activity"
-            />
-          ) : !activityActive && !isWeb ? (
+          {!activityActive && !isWeb ? (
             <PixelButton
               label={activitySyncEnabled ? 'CONNECTING…' : 'ENABLE STEP SYNC'}
               tone="dark"
@@ -300,9 +277,9 @@ export function StatsScreen({
             <View style={styles.weatherFoot}>
               <Text style={styles.weatherFootText}>
                 {bonuses.weather > 0
-                  ? `Boost applied: +${bonuses.weather} ML`
+                  ? `Auto-added to goal: +${bonuses.weather} ML`
                   : todayWeather.recommendedBonus > 0
-                    ? `Heat bonus available: +${todayWeather.recommendedBonus} ML`
+                    ? `Heat bonus ready: +${todayWeather.recommendedBonus} ML`
                     : 'Conditions are mild today.'}
               </Text>
               <PixelButton

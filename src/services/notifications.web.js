@@ -102,3 +102,21 @@ export async function syncHydrationReminders(settings, profile) {
   }
   return { scheduled: times.length, granted: true, mode: remindersMode };
 }
+
+export async function sendTestHydrationNotification(profile) {
+  const permission = await ensureNotificationPermission();
+  if (!permission.granted) {
+    return { ok: false, error: permission.message || 'Notification permission was not granted.' };
+  }
+  try {
+    const name = profile && profile.name ? String(profile.name).trim() : 'hero';
+    // eslint-disable-next-line no-new
+    new Notification('HYDRATION CHECK!', {
+      body: `Hey ${name}, time for a refreshing sip. Your buddy is cheering for you!`,
+      tag: 'hydro-reminder-test',
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not send a test notification.' };
+  }
+}

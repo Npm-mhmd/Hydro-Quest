@@ -40,7 +40,6 @@ export function HomeScreen({
   onAddWater,
   onUndo,
   onScanWeather,
-  onApplyWeather,
   weatherBusy,
   onGoToQuests,
 }) {
@@ -72,8 +71,6 @@ export function HomeScreen({
     onAddWater(amount);
     closeCustom();
   };
-
-  const canApplyWeather = Boolean(todayWeather) && todayWeather.recommendedBonus > 0 && weatherApplied === 0;
 
   return (
     <>
@@ -245,7 +242,7 @@ export function HomeScreen({
           </PixelCard>
         ) : null}
 
-        <SectionTitle title="SMART GOAL BOOST" icon="sun" />
+        <SectionTitle title="WEATHER GOAL BOOST" icon="sun" />
         <PixelCard style={{ marginBottom: 6 }} contentStyle={styles.weatherCard}>
           {todayWeather ? (
             <>
@@ -266,38 +263,22 @@ export function HomeScreen({
               {weatherApplied > 0 ? (
                 <View style={styles.weatherApplied}>
                   <PixelIcon name="check" size={2} color="lime" style={{ marginRight: 8 }} />
-                  <Text style={styles.weatherAppliedText}>BOOST ACTIVE: +{weatherApplied} ML</Text>
+                  <Text style={styles.weatherAppliedText}>AUTO-ADDED TO GOAL: +{weatherApplied} ML</Text>
                 </View>
-              ) : todayWeather.recommendedBonus > 0 ? (
-                <Text style={styles.weatherAdvice}>
-                  HOT OUT THERE! Add +{todayWeather.recommendedBonus} ML to match your sweat.
-                </Text>
               ) : (
                 <Text style={styles.weatherAdviceMild}>
-                  Mild conditions. Your regular goal is perfect today.
+                  Mild conditions. No extra heat boost was added today.
                 </Text>
               )}
 
               <View style={styles.weatherActions}>
-                {canApplyWeather ? (
-                  <PixelButton
-                    label={`ADD +${todayWeather.recommendedBonus} ML`}
-                    tone="amber"
-                    size="sm"
-                    fullWidth
-                    onPress={onApplyWeather}
-                    style={{ flex: 1.25 }}
-                    testID="apply-weather"
-                  />
-                ) : null}
                 <PixelButton
-                  label={weatherBusy ? 'SCANNING...' : 'RESCAN'}
+                  label={weatherBusy ? 'SCANNING...' : 'RESCAN WEATHER'}
                   tone="dark"
                   size="sm"
                   fullWidth
                   disabled={weatherBusy}
                   onPress={onScanWeather}
-                  style={{ flex: canApplyWeather ? 0.75 : 1 }}
                   testID="rescan-weather"
                 />
               </View>
@@ -315,7 +296,7 @@ export function HomeScreen({
                   <Text style={styles.weatherSub}>
                     {rawWeather
                       ? "Yesterday's forecast is stale. Scan again for today's conditions."
-                      : 'Scan your local weather. Hot days unlock extra ML in your goal.'}
+                      : 'Scan local weather. Hot days automatically raise today’s water goal.'}
                   </Text>
                 </View>
               </View>

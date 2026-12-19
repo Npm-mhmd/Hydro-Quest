@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   getStepsSinceMidnight,
   isPedometerAvailable,
@@ -7,10 +7,16 @@ import {
   watchPedometer,
 } from '../services/activity';
 
+const IOS_POLL_INTERVAL_MS = 20000;
+const ANDROID_FLUSH_INTERVAL_MS = 2000;
+
 /**
  * Tracks today's steps while step sync is enabled.
- * - iOS: reads today's total from the pedometer and polls periodically.
- * - Android: listens to live step events and flushes accumulated deltas.
+ * - iOS: reads today's total from CoreMotion (works while the app was closed)
+ *   and refreshes on foreground and periodically.
+ * - Android: listens to the hardware step-counter sensor, accumulates real
+ *   steps even across background/foreground transitions, and flushes deltas
+ *   into persisted state on a short interval plus on background/unmount.
  * - Web: reports "unavailable" gracefully.
  */
 export function useStepTracking({ enabled, persistedSteps, dayKey, onSetSteps, onAddSteps }) {
@@ -32,8 +38,18 @@ export function useStepTracking({ enabled, persistedSteps, dayKey, onSetSteps, o
     let stopWatching = () => {};
     let pollId = null;
     let flushId = null;
+    let appStateSub = null;
+
+    // Android session counters (raw events are cumulative since subscription).
+    // expo-sensors rebases the hardware counter so the listener's very first
+    // sample is always 1 (stepsAtTheBeginning = hardware - 1). Subtract that
+    // synthetic baseline so starting/restarting tracking never adds a ghost step.
+    let firstSample = true;
+    let rawBaseline = 0;
+    let sessionRawOffset = 0;
     let latestRawSteps = 0;
-    let flushedDelta = 0;
+    let flushedSessionSteps = 0;
+    let sessionTotalSteps = 0;
 
     if (!enabled) {
       setStatus('off');
@@ -42,6 +58,15 @@ export function useStepTracking({ enabled, persistedSteps, dayKey, onSetSteps, o
     }
 
     setStatus('checking');
+
+    const flushAndroidSteps = () => {
+      if (cancelled) return;
+      const pending = sessionTotalSteps - flushedSessionSteps;
+      if (pending > 0) {
+        flushedSessionSteps = sessionTotalSteps;
+        onAddRef.current(pending);
+      }
+    };
 
     (async () => {
       const available = await isPedometerAvailable();
@@ -60,41 +85,74 @@ export function useStepTracking({ enabled, persistedSteps, dayKey, onSetSteps, o
 
       if (Platform.OS === 'ios') {
         setStatus('active');
+        let loading = false;
         const load = async () => {
-          const steps = await getStepsSinceMidnight();
-          if (!cancelled && steps !== null && steps !== undefined) {
-            setLiveSteps(steps);
-            onSetRef.current(steps);
+          if (cancelled || loading) return;
+          loading = true;
+          try {
+            const steps = await getStepsSinceMidnight();
+            if (!cancelled && steps !== null && steps !== undefined) {
+              const next = Math.max(0, Math.floor(Number(steps) || 0));
+              setLiveSteps(next);
+              onSetRef.current(next);
+            }
+          } finally {
+            loading = false;
           }
         };
         await load();
         if (cancelled) return;
-        pollId = setInterval(load, 30000);
+        pollId = setInterval(load, IOS_POLL_INTERVAL_MS);
+        appStateSub = AppState.addEventListener('change', (nextState) => {
+          if (nextState === 'active') load();
+        });
       } else {
         const base = persistedRef.current;
         setLiveSteps(base);
         setStatus('active');
         stopWatching = watchPedometer((rawSteps) => {
           if (cancelled) return;
-          if (rawSteps < latestRawSteps) return;
-          latestRawSteps = rawSteps;
-          setLiveSteps(base + rawSteps);
-        });
-        flushId = setInterval(() => {
-          if (cancelled) return;
-          const pending = latestRawSteps - flushedDelta;
-          if (pending > 0) {
-            flushedDelta = latestRawSteps;
-            onAddRef.current(pending);
+          const raw = Math.max(0, Math.floor(Number(rawSteps) || 0));
+          if (firstSample) {
+            firstSample = false;
+            rawBaseline = raw;
+            latestRawSteps = 0;
+            return;
           }
-        }, 3000);
+          const normalized = Math.max(0, raw - rawBaseline);
+          if (normalized < latestRawSteps) {
+            // Sensor restarted (for example after a reboot). Keep what we
+            // already counted and rebase on the new raw counter instead of
+            // freezing the counter.
+            sessionRawOffset += latestRawSteps;
+            rawBaseline = raw;
+            latestRawSteps = 0;
+            return;
+          }
+          latestRawSteps = normalized;
+          sessionTotalSteps = sessionRawOffset + latestRawSteps;
+          setLiveSteps(base + sessionTotalSteps);
+        });
+        flushId = setInterval(flushAndroidSteps, ANDROID_FLUSH_INTERVAL_MS);
+        appStateSub = AppState.addEventListener('change', (nextState) => {
+          // Persist immediately when leaving the app and catch up on return.
+          flushAndroidSteps();
+        });
       }
     })().catch(() => {
       if (!cancelled) setStatus('unavailable');
     });
 
     return () => {
+      if (!cancelled && Platform.OS !== 'ios') {
+        const pending = sessionTotalSteps - flushedSessionSteps;
+        if (pending > 0) {
+          flushedSessionSteps = sessionTotalSteps;
+          onAddRef.current(pending);
+        }
+      }
       cancelled = true;
+      if (appStateSub && typeof appStateSub.remove === 'function') appStateSub.remove();
       stopWatching();
       if (pollId) clearInterval(pollId);
       if (flushId) clearInterval(flushId);

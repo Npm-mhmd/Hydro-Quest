@@ -4,16 +4,25 @@ import { getReminderMessage, getReminderTimes } from '../domain/game';
 
 export const remindersMode = 'scheduled';
 
-const CHANNEL_ID = 'hydration-reminders';
+// A new channel id guarantees Android applies the MAX importance / public
+// lock-screen visibility even for users upgrading from an older build
+// (Android channel settings are immutable once created).
+const CHANNEL_ID = 'hydration-reminders-v2';
+const LEGACY_CHANNEL_ID = 'hydration-reminders';
 const REMINDER_KIND = 'hydration-reminder';
+const REMINDER_PREFIX = 'hydro-reminder-';
+const NOTIFICATION_COLOR = '#35D6F4';
+const VIBRATION_PATTERN = [0, 250, 200, 250];
 
 try {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
+      shouldShowAlert: true,
       shouldShowBanner: true,
       shouldShowList: true,
       shouldPlaySound: true,
       shouldSetBadge: false,
+      priority: Notifications.AndroidNotificationPriority.MAX,
     }),
   });
 } catch (error) {
@@ -23,12 +32,20 @@ try {
 async function ensureAndroidChannel() {
   if (Platform.OS !== 'android') return;
   try {
+    if (typeof Notifications.deleteNotificationChannelAsync === 'function') {
+      await Notifications.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID).catch(() => undefined);
+    }
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-      name: 'Hydration reminders',
-      description: 'Gentle nudges to drink water and keep your streak alive.',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 200, 100, 200],
-      lightColor: '#39D5F2',
+      name: 'Hydration alerts',
+      description: 'Heads-up hydration nudges that pop up on your lock screen and home screen.',
+      importance: Notifications.AndroidImportance.MAX,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      bypassDnd: false,
+      showBadge: true,
+      enableLights: true,
+      lightColor: NOTIFICATION_COLOR,
+      enableVibrate: true,
+      vibrationPattern: VIBRATION_PATTERN,
       sound: 'default',
     });
   } catch (error) {
@@ -38,12 +55,20 @@ async function ensureAndroidChannel() {
 
 export async function ensureNotificationPermission() {
   try {
+    await ensureAndroidChannel();
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return { granted: true, reason: null };
     if (current.canAskAgain === false) {
       return { granted: false, reason: 'denied', message: 'Notifications are blocked in system settings.' };
     }
-    const requested = await Notifications.requestPermissionsAsync();
+    const requested = await Notifications.requestPermissionsAsync({
+      ios: {
+        allowAlert: true,
+        allowBadge: true,
+        allowSound: true,
+        allowDisplayInCarPlay: true,
+      },
+    });
     if (requested.granted) return { granted: true, reason: null };
     return {
       granted: false,
@@ -59,13 +84,26 @@ export async function ensureNotificationPermission() {
   }
 }
 
+function buildContent(message, extraData = {}) {
+  return {
+    title: message.title,
+    body: message.body,
+    data: { kind: REMINDER_KIND, ...extraData },
+    sound: 'default',
+    priority: Notifications.AndroidNotificationPriority.MAX,
+    vibrate: VIBRATION_PATTERN,
+    autoDismiss: true,
+    ...(Platform.OS === 'android' ? { color: NOTIFICATION_COLOR } : {}),
+  };
+}
+
 export async function cancelHydrationReminders() {
   try {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const ours = scheduled.filter(
       (request) =>
         request?.content?.data?.kind === REMINDER_KIND ||
-        (typeof request?.identifier === 'string' && request.identifier.startsWith('hydro-reminder-')),
+        (typeof request?.identifier === 'string' && request.identifier.startsWith(REMINDER_PREFIX)),
     );
     await Promise.all(
       ours.map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier).catch(() => undefined)),
@@ -95,13 +133,7 @@ export async function syncHydrationReminders(settings, profile) {
       const message = getReminderMessage(index, profile.name);
       try {
         await Notifications.scheduleNotificationAsync({
-          content: {
-            title: message.title,
-            body: message.body,
-            data: { kind: REMINDER_KIND },
-            sound: 'default',
-            ...(Platform.OS === 'android' ? { color: '#39D5F2' } : {}),
-          },
+          content: buildContent(message),
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DAILY,
             hour: time.hour,
@@ -130,5 +162,33 @@ export async function syncHydrationReminders(settings, profile) {
       mode: remindersMode,
       error: error?.message || 'Could not schedule reminders.',
     };
+  }
+}
+
+/**
+ * Fires a real system notification immediately so the user can verify that
+ * heads-up / lock-screen alerts are working on their phone.
+ */
+export async function sendTestHydrationNotification(profile) {
+  try {
+    const permission = await ensureNotificationPermission();
+    if (!permission.granted) {
+      return { ok: false, error: permission.message || 'Notification permission was not granted.' };
+    }
+    await ensureAndroidChannel();
+    const name = profile && profile.name ? String(profile.name).trim() : 'hero';
+    const id = await Notifications.scheduleNotificationAsync({
+      content: buildContent(
+        {
+          title: 'HYDRATION CHECK!',
+          body: `Hey ${name}, time for a refreshing sip. Your buddy is cheering for you!`,
+        },
+        { test: true },
+      ),
+      trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
+    });
+    return { ok: true, id };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not send a test notification.' };
   }
 }

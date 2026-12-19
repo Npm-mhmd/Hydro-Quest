@@ -25,6 +25,7 @@ import {
   cancelHydrationReminders,
   ensureNotificationPermission,
   remindersMode,
+  sendTestHydrationNotification,
   syncHydrationReminders,
 } from './src/services/notifications';
 import { requestPedometerPermission } from './src/services/activity';
@@ -142,16 +143,16 @@ function AppShell() {
 
   const onSetSteps = useCallback(
     (steps) => {
-      dispatch({ type: 'SET_STEPS', steps, now: new Date() });
+      handleEvents(dispatch({ type: 'SET_STEPS', steps, now: new Date() }));
     },
-    [dispatch],
+    [dispatch, handleEvents],
   );
 
   const onAddSteps = useCallback(
     (delta) => {
-      dispatch({ type: 'ADD_STEPS', delta, now: new Date() });
+      handleEvents(dispatch({ type: 'ADD_STEPS', delta, now: new Date() }));
     },
-    [dispatch],
+    [dispatch, handleEvents],
   );
 
   const now = new Date();
@@ -278,14 +279,6 @@ function AppShell() {
     }
   }, [weatherBusy, dispatch, handleEvents, pushToast]);
 
-  const handleApplyWeather = useCallback(() => {
-    handleEvents(dispatch({ type: 'APPLY_BONUS', kind: 'weather', now: new Date() }));
-  }, [dispatch, handleEvents]);
-
-  const handleApplyActivity = useCallback(() => {
-    handleEvents(dispatch({ type: 'APPLY_BONUS', kind: 'activity', now: new Date() }));
-  }, [dispatch, handleEvents]);
-
   /* ------------------------------- Reminders ------------------------------ */
 
   // Keeps scheduled reminders aligned with awake-window, name, or interval
@@ -360,7 +353,7 @@ function AppShell() {
             title: 'REMINDERS ON',
             body:
               remindersMode === 'scheduled'
-                ? `${result.scheduled} daily reminders scheduled inside your awake window.`
+                ? `${result.scheduled} phone notifications armed inside your awake window. They pop up on your lock screen.`
                 : `${result.scheduled} reminders armed while this browser tab stays open.`,
           });
         } else {
@@ -387,6 +380,39 @@ function AppShell() {
     },
     [remindersBusy, dispatch, pushToast],
   );
+
+  const handleTestNotification = useCallback(async () => {
+    if (remindersBusy) return;
+    setRemindersBusy(true);
+    try {
+      const snapshot = stateRef.current;
+      const result = await sendTestHydrationNotification(snapshot ? snapshot.profile : null);
+      if (!result.ok) {
+        pushToast({
+          type: 'toast',
+          tone: 'error',
+          title: 'TEST NOTIFICATION FAILED',
+          body: result.error || 'Could not send a test notification.',
+        });
+        return;
+      }
+      pushToast({
+        type: 'toast',
+        tone: 'success',
+        title: 'TEST NOTIFICATION SENT',
+        body: 'Check your lock screen / notification shade — it should pop up now.',
+      });
+    } catch (error) {
+      pushToast({
+        type: 'toast',
+        tone: 'error',
+        title: 'TEST NOTIFICATION FAILED',
+        body: 'Could not send a test notification right now.',
+      });
+    } finally {
+      setRemindersBusy(false);
+    }
+  }, [remindersBusy, pushToast]);
 
   const handleChangeReminderInterval = useCallback(
     async (interval) => {
@@ -454,7 +480,7 @@ function AppShell() {
             type: 'toast',
             tone: 'success',
             title: 'STEP SYNC ON',
-            body: 'Every 1,000 steps unlocks +100 ML of goal boost.',
+            body: 'Your phone pedometer now updates real steps and auto-adjusts today’s water goal (+100 ML per 1,000 steps).',
           });
         } else {
           dispatch({ type: 'UPDATE_SETTINGS', settings: { activitySync: false }, now: new Date() });
@@ -543,6 +569,7 @@ function AppShell() {
   } = derived;
 
   const activeToast = toasts[0] || null;
+  const liveSteps = stepTracking.status === 'active' ? stepTracking.steps : stepsToday;
 
   let screen = null;
   if (activeTab === 'home') {
@@ -557,7 +584,6 @@ function AppShell() {
         onAddWater={handleAddWater}
         onUndo={handleUndo}
         onScanWeather={handleScanWeather}
-        onApplyWeather={handleApplyWeather}
         weatherBusy={weatherBusy}
         onGoToQuests={() => setActiveTab('quests')}
       />
@@ -577,12 +603,11 @@ function AppShell() {
         overallStats={overallStats}
         todayStats={todayStats}
         todayWeather={todayWeather}
-        steps={stepTracking.status === 'active' ? stepTracking.steps : stepsToday}
+        steps={liveSteps}
         activitySyncEnabled={state.settings.activitySync}
         activityStatus={stepTracking.status}
         activityBonus={todayStats.bonuses.activity}
         activityBusy={activityBusy}
-        onApplyActivity={handleApplyActivity}
         onToggleActivitySync={() => handleToggleActivity(true)}
         onUndo={handleUndo}
         onScanWeather={handleScanWeather}
@@ -605,13 +630,14 @@ function AppShell() {
         profile={state.profile}
         settings={state.settings}
         todayStats={todayStats}
-        stepsToday={stepsToday}
+        stepsToday={liveSteps}
         activityStatus={stepTracking.status}
         remindersBusy={remindersBusy}
         activityBusy={activityBusy}
         onUpdateProfile={handleUpdateProfile}
         onToggleReminders={handleToggleReminders}
         onChangeReminderInterval={handleChangeReminderInterval}
+        onTestNotification={handleTestNotification}
         onToggleActivity={handleToggleActivity}
         onOpenReset={() => setResetVisible(true)}
       />

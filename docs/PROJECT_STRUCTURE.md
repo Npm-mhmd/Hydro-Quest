@@ -77,7 +77,7 @@ Hydration/
 A pure CommonJS module with no React or platform dependencies (so it can be unit-tested directly in Node).
 - **Content tables:** `DAILY_QUESTS`, `BUDDIES`, `ACHIEVEMENTS`, `LEVEL_TITLES`, `REMINDER_MESSAGES`, `CUP_SIZES`, `REMINDER_INTERVALS`.
 - **State shape:** `{ version, onboarded, profile, settings, logs, xp, coins, quests, achievements, ownedBuddies, activeBuddy, goalsByDay, bonusesByDay, rewardedDays, stepsByDay, weather, updatedAt }`.
-- **Reducer:** `applyAction(state, action, now)` handles `COMPLETE_ONBOARDING`, `ADD_WATER`, `UNDO_LAST`, `CLAIM_QUEST`, `BUY_BUDDY`, `EQUIP_BUDDY`, `UPDATE_PROFILE`, `UPDATE_SETTINGS`, `APPLY_BONUS`, `SET_WEATHER`, `SET_STEPS`, `ADD_STEPS`, `RESET_ALL` and returns `{ state, events }` for UI feedback (level ups, quest completions, goal reached, etc.).
+- **Reducer:** `applyAction(state, action, now)` handles `COMPLETE_ONBOARDING`, `ADD_WATER`, `UNDO_LAST`, `CLAIM_QUEST`, `BUY_BUDDY`, `EQUIP_BUDDY`, `UPDATE_PROFILE`, `UPDATE_SETTINGS`, `APPLY_BONUS`, `SET_WEATHER`, `SET_STEPS`, `ADD_STEPS`, `RESET_ALL` and returns `{ state, events }` for UI feedback (level ups, quest completions, goal reached, etc.). `SET_WEATHER`, `SET_STEPS`, and `ADD_STEPS` automatically recompute today's goal from base goal + heat/humidity + step bonuses, and emit events when a step milestone boosts the goal.
 - **Selectors:** daily goal (base + weather/activity bonuses), day totals, XP/level info, streaks, quest progress, achievements, week/overall stats, progress percent, formatters.
 - **Validation:** `normalizeState()` sanitizes persisted data on load and fills missing fields.
 
@@ -87,9 +87,9 @@ A pure CommonJS module with no React or platform dependencies (so it can be unit
 
 ### 3. Platform Services (Metro platform resolution)
 Imports omit the suffix (`../services/storage`, `../services/notifications`, `../services/activity`); Metro picks `.native.js` on iOS/Android and `.web.js` on web.
-- **Notifications:** native schedules repeating daily local notifications in an Android channel `hydration-reminders`; web uses the browser Notification API with timers while the tab is open.
-- **Activity:** native watches the device pedometer and converts steps into an activity goal bonus (capped); web reports unsupported with a clear "mobile app feature" message.
-- **Weather:** user-triggered `expo-location` lookup plus Open-Meteo forecast; heat/humidity produce a recommended goal bonus (capped at 750 ml).
+- **Notifications:** native schedules repeating daily local notifications in an Android MAX-importance, public lock-screen channel `hydration-reminders-v2` with heads-up priority and sound; web uses the browser Notification API with timers while the tab is open. A test button sends an immediate system notification.
+- **Activity:** native watches the device pedometer (CoreMotion history on iOS, hardware step-counter sensor on Android) and automatically converts real steps into an activity goal bonus (1,000 steps = +100 ml, capped at +500 ml); web reports unsupported with a clear "mobile app feature" message.
+- **Weather:** user-triggered `expo-location` lookup plus Open-Meteo forecast; heat/humidity bonuses are applied automatically to today's goal (capped at 750 ml) and removed if a rescan is mild.
 
 ### 4. UI Layer
 - **Design system:** `src/design/theme.js` defines the dark navy palette (`#0B1428` base), pixel display font (Press Start 2P) and body font (VT323), shared type styles, and icon palettes. `src/design/art.js` stores ASCII pixel grids rendered entirely with Views — no image assets required for sprites.

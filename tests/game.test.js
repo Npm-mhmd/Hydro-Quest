@@ -244,7 +244,7 @@ test('weather advice scales with heat and humidity and is capped', () => {
   assert.equal(game.getWeatherInfo(96).icon, 'storm');
 });
 
-test('weather goal boost applies once, updates the goal, and is date-scoped', () => {
+test('weather automatically adjusts the goal, updates on rescan, and is date-scoped', () => {
   let state = onboard({ baseGoal: 2000 });
   const missing = run(state, { type: 'APPLY_BONUS', kind: 'weather', now: DAY1 });
   assert.equal(missing.state, state);
@@ -257,20 +257,26 @@ test('weather goal boost applies once, updates the goal, and is date-scoped', ()
   });
   state = synced.state;
   assert.equal(synced.events[0].title, 'FORECAST SYNCED');
-  // 36C => ceil(12/2)*100=600 + 100 humidity => 700
+  // 36C => ceil(12/2)*100=600 + 100 humidity => 700, applied automatically.
   assert.equal(game.getTodayWeather(state, DAY1).recommendedBonus, 700);
-
-  const applied = run(state, { type: 'APPLY_BONUS', kind: 'weather', now: DAY1 });
-  state = applied.state;
   assert.equal(game.getGoalForDay(state, '2026-12-10'), 2700);
   assert.deepEqual(game.getBonusesForDay(state, '2026-12-10'), { weather: 700, activity: 0, total: 700 });
-  assert.equal(applied.events[0].title, 'GOAL BOOSTED!');
-  assert.equal(applied.events.some((e) => e.type === 'achievement'), true);
+  assert.equal(synced.events.some((e) => e.type === 'achievement'), true);
   assert.ok(state.achievements.weather_warrior);
 
   const again = run(state, { type: 'APPLY_BONUS', kind: 'weather', now: DAY1 });
   assert.equal(again.state, state);
   assert.equal(again.events[0].title, 'BOOST ALREADY ACTIVE');
+
+  // Rescanning cooler weather removes the automatic heat boost.
+  const cooled = run(state, {
+    type: 'SET_WEATHER',
+    now: DAY1,
+    weather: { tempC: 22, feelsLikeC: 22, humidity: 50, code: 0 },
+  });
+  state = cooled.state;
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2000);
+  assert.deepEqual(game.getBonusesForDay(state, '2026-12-10'), { weather: 0, activity: 0, total: 0 });
 
   // The next day the old forecast and goal boost no longer apply.
   assert.equal(game.getTodayWeather(state, DAY2), null);
@@ -288,7 +294,7 @@ test('profile changes keep today’s accepted boost while base goal changes', ()
   assert.equal(game.getGoalForDay(state, '2026-12-10'), 2900);
 });
 
-test('activity advice, step tracking, and activity boost', () => {
+test('activity advice, real steps, and automatic activity boost', () => {
   assert.equal(game.recommendActivityBonus(999), 0);
   assert.equal(game.recommendActivityBonus(1000), 100);
   assert.equal(game.recommendActivityBonus(3999), 300);
@@ -296,22 +302,61 @@ test('activity advice, step tracking, and activity boost', () => {
   assert.equal(game.recommendActivityBonus(12000), 500);
 
   let state = onboard();
-  state = run(state, { type: 'ADD_STEPS', delta: 4500, now: DAY1 }).state;
+  let result = run(state, { type: 'ADD_STEPS', delta: 4500, now: DAY1 });
+  state = result.state;
   assert.equal(state.stepsByDay['2026-12-10'], 4500);
-  state = run(state, { type: 'ADD_STEPS', delta: 500, now: DAY1 }).state;
-  assert.equal(state.stepsByDay['2026-12-10'], 5000);
-  const applied = run(state, { type: 'APPLY_BONUS', kind: 'activity', now: DAY1 });
-  state = applied.state;
-  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2500);
+  // 4,500 steps => +400 ML applied automatically to today's goal.
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2400);
+  assert.deepEqual(game.getBonusesForDay(state, '2026-12-10'), { weather: 0, activity: 400, total: 400 });
+  assert.equal(result.events[0].title, 'GOAL BOOSTED!');
   assert.ok(state.achievements.trailblazer);
+
+  result = run(state, { type: 'ADD_STEPS', delta: 500, now: DAY1 });
+  state = result.state;
+  assert.equal(state.stepsByDay['2026-12-10'], 5000);
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2500);
+  assert.equal(result.events[0].title, 'GOAL BOOSTED!');
+
+  // Adding steps without crossing a 1,000-step milestone keeps the goal unchanged.
+  result = run(state, { type: 'ADD_STEPS', delta: 200, now: DAY1 });
+  state = result.state;
+  assert.equal(state.stepsByDay['2026-12-10'], 5200);
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2500);
+  assert.equal(result.events.length, 0);
 
   const doubled = run(state, { type: 'APPLY_BONUS', kind: 'activity', now: DAY1 });
   assert.equal(doubled.state, state);
 
-  state = run(state, { type: 'SET_STEPS', steps: 1200, now: DAY1 }).state;
+  result = run(state, { type: 'SET_STEPS', steps: 1200, now: DAY1 });
+  state = result.state;
   assert.equal(state.stepsByDay['2026-12-10'], 1200);
-  state = run(state, { type: 'SET_STEPS', steps: 1200, now: DAY1 }).state;
-  assert.equal(state.stepsByDay['2026-12-10'], 1200);
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2100);
+  assert.equal(game.getBonusesForDay(state, '2026-12-10').activity, 100);
+  assert.equal(run(state, { type: 'SET_STEPS', steps: 1200, now: DAY1 }).state, state);
+});
+
+test('weather and activity bonuses combine and update the same daily goal', () => {
+  let state = onboard({ baseGoal: 2000 });
+  state = run(state, { type: 'ADD_STEPS', delta: 2500, now: DAY1 }).state;
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2200);
+  state = run(state, {
+    type: 'SET_WEATHER',
+    now: DAY1,
+    weather: { tempC: 30, feelsLikeC: 30, humidity: 75, code: 0 },
+  }).state;
+  // Activity +200 and heat/humidity +400 => base 2000 + 600.
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2600);
+  assert.deepEqual(game.getBonusesForDay(state, '2026-12-10'), { weather: 400, activity: 200, total: 600 });
+  assert.deepEqual(game.getRecommendedBonuses(state, DAY1), { weather: 400, activity: 200, total: 600 });
+
+  // A cool forecast removes only the weather part while keeping the activity boost.
+  state = run(state, {
+    type: 'SET_WEATHER',
+    now: DAY1,
+    weather: { tempC: 20, feelsLikeC: 20, humidity: 50, code: 1 },
+  }).state;
+  assert.equal(game.getGoalForDay(state, '2026-12-10'), 2200);
+  assert.deepEqual(game.getBonusesForDay(state, '2026-12-10'), { weather: 0, activity: 200, total: 200 });
 });
 
 test('shop purchases validate coins, auto-equip, unlock collector badge, and equip owned buddies', () => {
@@ -509,6 +554,8 @@ test('actions before onboarding are ignored', () => {
     { type: 'BUY_BUDDY', buddyId: 'pip', now: DAY1 },
     { type: 'UPDATE_PROFILE', profile: { baseGoal: 3000 }, now: DAY1 },
     { type: 'SET_WEATHER', weather: { tempC: 30, feelsLikeC: 30, humidity: 50, code: 0 }, now: DAY1 },
+    { type: 'SET_STEPS', steps: 5000, now: DAY1 },
+    { type: 'ADD_STEPS', delta: 5000, now: DAY1 },
   ]) {
     assert.equal(run(state, action).state, state);
   }

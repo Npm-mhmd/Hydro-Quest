@@ -17,7 +17,8 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSMotionUsageDescription": "Hydro Quest counts your steps to turn movement into extra hydration goals."
-      }
+      },
+      "bundleIdentifier": "com.anonymous.Hydration"
     },
     "android": {
       "adaptiveIcon": {
@@ -29,7 +30,8 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACTIVITY_RECOGNITION"
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -49,8 +51,9 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#35D6F4",
-          "defaultChannel": "hydration-reminders"
+          "defaultChannel": "hydration-reminders-v2"
         }
       ],
       [

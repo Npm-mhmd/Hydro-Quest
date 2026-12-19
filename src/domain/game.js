@@ -841,6 +841,76 @@ function getTodayWeather(state, now = new Date()) {
   };
 }
 
+/**
+ * Current-day goal bonuses derived from today's weather and real step count.
+ * The daily goal is adjusted automatically from these values.
+ */
+function getRecommendedBonuses(state, now = new Date()) {
+  const todayKey = toDayKey(now);
+  const weatherToday = getTodayWeather(state, now);
+  const weather = weatherToday ? Math.max(0, Math.round(Number(weatherToday.recommendedBonus) || 0)) : 0;
+  const steps = (state && state.stepsByDay && state.stepsByDay[todayKey]) || 0;
+  const activity = recommendActivityBonus(steps);
+  return { weather, activity, total: weather + activity };
+}
+
+/**
+ * Recomputes today's stored boost values and goal from the weather forecast and
+ * recorded steps. Past days remain untouched.
+ */
+function applyAutoBonuses(state, now) {
+  const todayKey = toDayKey(now);
+  const previous = getBonusesForDay(state, todayKey);
+  const next = getRecommendedBonuses(state, now);
+  const bonusesByDay = { ...(state.bonusesByDay || {}) };
+  if (next.weather > 0 || next.activity > 0) {
+    bonusesByDay[todayKey] = { weather: next.weather, activity: next.activity };
+  } else {
+    delete bonusesByDay[todayKey];
+  }
+  const baseGoal = Number(state.profile && state.profile.baseGoal) || DEFAULT_PROFILE.baseGoal;
+  const goal = Math.max(MIN_GOAL_ML, Math.round(baseGoal + next.total));
+  const goalsByDay = { ...(state.goalsByDay || {}), [todayKey]: goal };
+  return {
+    state: { ...state, bonusesByDay, goalsByDay },
+    previous,
+    next,
+    goal,
+    changed: previous.weather !== next.weather || previous.activity !== next.activity,
+  };
+}
+
+function getStepsUpdateResult(prevState, nextSteps, now) {
+  const todayKey = toDayKey(now);
+  const existing = (prevState.stepsByDay && prevState.stepsByDay[todayKey]) || 0;
+  const steps = clampInt(nextSteps, 0, 300000, 0);
+  if (steps === existing) return noop(prevState);
+
+  const withSteps = {
+    ...prevState,
+    stepsByDay: { ...prevState.stepsByDay, [todayKey]: steps },
+  };
+  const synced = applyAutoBonuses(withSteps, now);
+  let next = synced.state;
+  const events = [];
+  const bonusDelta = synced.next.activity - synced.previous.activity;
+  if (bonusDelta !== 0) {
+    events.push({
+      type: 'bonus',
+      tone: bonusDelta > 0 ? 'success' : 'info',
+      title: bonusDelta > 0 ? 'GOAL BOOSTED!' : 'GOAL UPDATED',
+      body:
+        bonusDelta > 0
+          ? `+${bonusDelta} ML from ${formatNumber(steps)} steps. Today's goal: ${formatNumber(synced.goal)} ML.`
+          : `Activity boost is now +${synced.next.activity} ML. Today's goal: ${formatNumber(synced.goal)} ML.`,
+    });
+  }
+  const achieved = evaluateAchievements(next, { now, todayKey });
+  next = achieved.state;
+  events.push(...achieved.events);
+  return { state: withUpdatedAt(next, now), events };
+}
+
 function getTodayProgressPercent(state, now = new Date()) {
   const todayKey = toDayKey(now);
   const totals = getTotalsByDay(state);
@@ -1228,23 +1298,14 @@ function applyAction(prevState, action) {
         }
       }
 
-      const previousGoal = getGoalForDay(prevState, todayKey);
-      const newBonus = { ...bonuses, [kind]: recommended };
-      const newGoal = previousGoal + recommended;
-      let next = {
-        ...prevState,
-        bonusesByDay: {
-          ...prevState.bonusesByDay,
-          [todayKey]: { weather: newBonus.weather, activity: newBonus.activity },
-        },
-        goalsByDay: { ...prevState.goalsByDay, [todayKey]: newGoal },
-      };
+      const synced = applyAutoBonuses(prevState, now);
+      let next = synced.state;
       const events = [
         {
           type: 'bonus',
           tone: kind === 'weather' ? 'amber' : 'success',
           title: 'GOAL BOOSTED!',
-          body: `+${recommended} ML added from ${kind === 'weather' ? 'today’s forecast' : 'your steps'}.`,
+          body: `+${recommended} ML added from ${kind === 'weather' ? 'today’s forecast' : 'your steps'}. Today's goal: ${formatNumber(synced.goal)} ML.`,
         },
       ];
       const achieved = evaluateAchievements(next, { now, todayKey });
@@ -1277,6 +1338,8 @@ function applyAction(prevState, action) {
       };
       const recommended = recommendWeatherBonus(weather.feelsLikeC, weather.humidity);
       const info = getWeatherInfo(weather.code);
+      const synced = applyAutoBonuses({ ...prevState, weather }, now);
+      let next = synced.state;
       const events = [
         {
           type: 'weather',
@@ -1284,35 +1347,31 @@ function applyAction(prevState, action) {
           title: 'FORECAST SYNCED',
           body:
             recommended > 0
-              ? `${info.label}, feels like ${Math.round(weather.feelsLikeC)}°C. Heat boost available: +${recommended} ML!`
-              : `${info.label}, feels like ${Math.round(weather.feelsLikeC)}°C. Your regular goal looks great.`,
+              ? `${info.label}, feels like ${Math.round(weather.feelsLikeC)}°C. +${recommended} ML heat boost applied automatically. Today's goal: ${formatNumber(synced.goal)} ML.`
+              : `${info.label}, feels like ${Math.round(weather.feelsLikeC)}°C. Today's goal is ${formatNumber(synced.goal)} ML.`,
         },
       ];
-      return { state: withUpdatedAt({ ...prevState, weather }, now), events };
+      const achieved = evaluateAchievements(next, { now, todayKey });
+      next = achieved.state;
+      events.push(...achieved.events);
+      return { state: withUpdatedAt(next, now), events };
     }
 
     case 'SET_STEPS': {
+      if (!prevState.onboarded) return noop(prevState);
       const steps = clampInt(action.steps, 0, 300000, NaN);
       if (!Number.isFinite(steps)) return noop(prevState);
-      if ((prevState.stepsByDay[todayKey] || 0) === steps) return noop(prevState);
-      const next = withUpdatedAt(
-        { ...prevState, stepsByDay: { ...prevState.stepsByDay, [todayKey]: steps } },
-        now,
-      );
-      return { state: next, events: [] };
+      return getStepsUpdateResult(prevState, steps, now);
     }
 
     case 'ADD_STEPS': {
+      if (!prevState.onboarded) return noop(prevState);
       const delta = clampInt(action.delta, 0, 300000, 0);
       if (delta <= 0) return noop(prevState);
-      const existing = prevState.stepsByDay[todayKey] || 0;
+      const existing = (prevState.stepsByDay && prevState.stepsByDay[todayKey]) || 0;
       const steps = clamp(existing + delta, 0, 300000);
       if (steps === existing) return noop(prevState);
-      const next = withUpdatedAt(
-        { ...prevState, stepsByDay: { ...prevState.stepsByDay, [todayKey]: steps } },
-        now,
-      );
-      return { state: next, events: [] };
+      return getStepsUpdateResult(prevState, steps, now);
     }
 
     case 'RESET_ALL': {
@@ -1374,5 +1433,6 @@ module.exports = {
   getWeekStats,
   getOverallStats,
   getTodayWeather,
+  getRecommendedBonuses,
   getTodayProgressPercent,
 };

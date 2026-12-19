@@ -63,6 +63,7 @@ export function SettingsScreen({
   onUpdateProfile,
   onToggleReminders,
   onChangeReminderInterval,
+  onTestNotification,
   onToggleActivity,
   onOpenReset,
 }) {
@@ -107,7 +108,7 @@ export function SettingsScreen({
   const isWeb = Platform.OS === 'web';
   const remindersNote = isWeb
     ? "Browser reminders fire while this tab stays open. Native iOS and Android builds get scheduled notifications."
-    : 'Daily notifications scheduled on this device, inside your awake window.';
+    : 'Daily notifications pop up on your lock screen and notification shade, inside your awake window.';
 
   const activitySupported = !isWeb;
   const activityNote = !activitySupported
@@ -116,7 +117,7 @@ export function SettingsScreen({
       ? 'Motion permission is blocked in system settings. Enable it there to sync steps.'
       : settings.activitySync && activityStatus === 'unavailable'
         ? 'This device does not provide step counting.'
-        : `1,000 steps = +100 ML goal boost (max +500). ${formatNumber(stepsToday || 0)} steps today.`;
+        : `Steps auto-adjust your goal: 1,000 steps = +100 ML (max +500). ${formatNumber(stepsToday || 0)} steps today.`;
   const activityRecommended = recommendActivityBonus(stepsToday || 0);
 
   return (
@@ -165,7 +166,9 @@ export function SettingsScreen({
           />
           <Text style={styles.helperText}>
             Today&apos;s goal: {formatNumber(todayStats.goal)} ML
-            {todayStats.bonuses.total > 0 ? ` (base + ${todayStats.bonuses.total} boost)` : ''}
+            {todayStats.bonuses.total > 0
+              ? ` (base ${formatNumber(profile.baseGoal)} + ${todayStats.bonuses.total} auto boost)`
+              : ' (auto-adjusted for weather and steps)'}
           </Text>
         </View>
 
@@ -260,6 +263,19 @@ export function SettingsScreen({
               : ''}
           </Text>
         </View>
+        <PixelButton
+          label="SEND TEST NOTIFICATION"
+          tone="dark"
+          size="sm"
+          fullWidth
+          disabled={remindersBusy}
+          onPress={onTestNotification}
+          style={{ marginTop: 12 }}
+          testID="test-notification"
+        />
+        <Text style={styles.helperText}>
+          Test it now: it pops up as a real phone notification on your lock screen / notification shade.
+        </Text>
       </PixelCard>
 
       <SectionTitle title="STEP SYNC" icon="bolt" />
@@ -281,7 +297,7 @@ export function SettingsScreen({
           </View>
           <View style={styles.activityBoostTag}>
             <Text style={styles.activityBoostText}>
-              {activityRecommended > 0 ? `+${activityRecommended} ML READY` : '1K = +100 ML'}
+              {activityRecommended > 0 ? `+${activityRecommended} ML AUTO` : '1K = +100 ML'}
             </Text>
           </View>
         </View>
@@ -319,7 +335,9 @@ export function SettingsScreen({
       </PixelCard>
 
       <Text style={styles.footnote}>
-        {remindersMode === 'scheduled' ? 'Reminders are scheduled locally on your device.' : 'Reminders run in this browser tab.'}
+        {remindersMode === 'scheduled'
+          ? 'Reminders are scheduled locally and pop up as real phone notifications.'
+          : 'Reminders run in this browser tab.'}
       </Text>
     </ScrollView>
   );
